@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Mapa KMZ</title>
+<meta name="claude:search" content="Aplicación de mapas para el celular, parecida a AlpineQuest. Abre imágenes georreferenciadas en KMZ o KML sobre un mapa satelital o topográfico y muestra coordenadas en grados, GMS y UTM WGS84, con la elevación de curvas y puntos del KMZ. Permite marcar puntos, dibujar polilíneas con distancias, ir a una coordenada y exportar en KML o CSV.">
+<meta name="theme-color" content="#13242e">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map" aria-label="Mapa"></div>
+<div id="cross" aria-hidden="true"></div>
+
+<header id="readout">
+  <button id="coord" type="button" aria-label="Coordenadas del centro. Toca para cambiar formato">
+    <span id="cfmt">UTM</span>
+    <span id="cval">—</span>
+  </button>
+  <button id="copy" class="ico" type="button" aria-label="Copiar coordenadas">
+    <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+  </button>
+  <div id="elevline" hidden></div>
+  <div id="gpsline" hidden></div>
+</header>
+
+<div id="fabs">
+  <button id="bDraw" class="fab" type="button" aria-label="Dibujar polilínea">
+    <svg viewBox="0 0 24 24"><path d="M4 19 9 9l6 5 5-9"/><circle cx="4" cy="19" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="15" cy="14" r="1.6"/><circle cx="20" cy="5" r="1.6"/></svg>
+  </button>
+  <button id="bRuler" class="fab" type="button" aria-label="Regla: medir distancia">
+    <svg viewBox="0 0 24 24"><path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></svg>
+  </button>
+  <button id="bGps" class="fab" type="button" aria-label="Mi ubicación (GPS)">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg>
+  </button>
+  <button id="bAdd" class="fab main" type="button" aria-label="Guardar punto en el centro">
+    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+</div>
+
+<section id="measure" hidden aria-label="Regla">
+  <div class="mhead">
+    <div><div class="mlab" id="mTitle">Distancia total</div><div id="mTotal">0 m</div></div>
+    <button id="mClose" class="ico" type="button" aria-label="Cerrar regla"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="drow only-d">
+    <input id="dName" aria-label="Nombre de la línea" autocomplete="off">
+    <div id="dColors" role="radiogroup" aria-label="Color de la línea"></div>
+  </div>
+  <div id="mInfo" class="minfo">Toca el mapa o usa + para marcar el inicio.</div>
+  <div id="mEnd" class="mend" hidden>
+    <div class="mlab">Coordenada final</div>
+    <div class="mrow"><span id="mEndTxt"></span><button id="mCopy" class="ico" type="button" aria-label="Copiar coordenada final"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></div>
+  </div>
+  <div class="mbtns">
+    <button id="mUndo" type="button" class="btn ghost">Deshacer</button>
+    <button id="mGps" type="button" class="btn ghost">Desde GPS</button>
+    <button id="mSave" type="button" class="btn only-m">Guardar final</button>
+    <button id="mClear" type="button" class="btn ghost only-m">Borrar</button>
+    <button id="dSave" type="button" class="btn only-d">Guardar línea</button>
+    <button id="dCancel" type="button" class="btn ghost only-d">Descartar</button>
+  </div>
+</section>
+
+<nav id="bar">
+  <button type="button" data-panel="layers"><svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>Capas</button>
+  <button type="button" data-panel="points"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Puntos</button>
+  <button type="button" data-panel="struct"><svg viewBox="0 0 24 24"><path d="M3 12h18M12 12V6"/><path d="M9 21l3-4 3 4"/></svg>Estructura</button>
+  <button type="button" data-panel="goto"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Ir a</button>
+  <button type="button" id="bOpen"><svg viewBox="0 0 24 24"><path d="M4 20h16M12 4v11M7 10l5 5 5-5"/></svg>Abrir</button>
+</nav>
+
+<section id="sheet" hidden aria-modal="false">
+  <div class="grab"><h2 id="sheetTitle"></h2><button id="sheetClose" class="ico" type="button" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+
+  <div class="panel" data-name="layers" data-title="Capas">
+    <h3>Mapa base</h3>
+    <div id="bases" class="list"></div>
+    <h3>Archivos KMZ / KML</h3>
+    <div id="files" class="list"></div>
+    <button id="bOpen2" type="button" class="btn wide">Abrir KMZ o KML…</button>
+    <h3>Coordenadas</h3>
+    <label class="row">Formato
+      <select id="selFmt"><option value="utm">UTM (WGS84)</option><option value="dd">Grados decimales</option><option value="dms">Grados, min, seg</option></select>
+    </label>
+    <label class="row">Zona UTM
+      <select id="selZone"><option value="auto">Automática</option><option value="17">17</option><option value="18">18</option><option value="19">19</option></select>
+    </label>
+    <p class="note">Datum WGS84. La zona fija sirve cuando tu proyecto está en una sola zona aunque estés cerca del límite.</p>
+  </div>
+
+  <div class="panel" data-name="points" data-title="Puntos y líneas">
+    <h3>Puntos</h3>
+    <div id="ptList" class="list"></div>
+    <h3>Líneas</h3>
+    <div id="lnList" class="list"></div>
+    <div class="btns">
+      <button id="expKml" type="button" class="btn">Guardar KML</button>
+      <button id="expCsv" type="button" class="btn">Guardar CSV</button>
+      <button id="cpCsv" type="button" class="btn ghost">Copiar CSV</button>
+    </div>
+  </div>
+
+  <div class="panel" data-name="struct" data-title="Estructura (dip / dip direction)">
+    <form id="sForm" class="sform" autocomplete="off">
+      <label>Tipo<select id="sType">
+        <option>Estratificación</option><option>Foliación</option><option>Falla</option><option>Diaclasa</option><option>Veta</option><option>Contacto</option><option>Otro</option>
+      </select></label>
+      <label>Código<input id="sName" placeholder="E001"></label>
+      <label>Dip (°)<input id="sDip" inputmode="decimal" placeholder="0 – 90"></label>
+      <label>Dip direction (°)<input id="sDd" inputmode="decimal" placeholder="0 – 360"></label>
+      <div class="sres" id="sStrike">Escribe el dip y el dip direction.</div>
+      <label>Este (m)<input id="sE" inputmode="decimal"></label>
+      <label>Norte (m)<input id="sN" inputmode="decimal"></label>
+      <label>Zona UTM<select id="sZone"><option>17</option><option selected>18</option><option>19</option></select></label>
+      <label>Elevación (m)<input id="sZ" inputmode="decimal" placeholder="opcional"></label>
+      <div class="btns full" style="grid-column:1/-1;margin-top:0">
+        <button id="sUseCross" type="button" class="btn ghost">Usar la cruz</button>
+        <button id="sUseGps" type="button" class="btn ghost">Usar mi GPS</button>
+      </div>
+      <label class="full">Nota<input id="sNote" placeholder="opcional"></label>
+    </form>
+    <div class="btns">
+      <button id="sSave" type="button" class="btn">Colocar estructura</button>
+    </div>
+
+    <h3>Proyectar el plano en profundidad</h3>
+    <form id="pForm" class="sform" autocomplete="off">
+      <label>Profundidad vertical (m)<input id="pDepth" inputmode="decimal" placeholder="ej. 100"></label>
+      <label>o cota objetivo (m)<input id="pElev" inputmode="decimal" placeholder="ej. 3200"></label>
+      <div class="sres" id="pRes">Con el dip y el dip direction de arriba, calcula dónde estará el plano a esa profundidad, medido sobre la línea de máxima pendiente.</div>
+    </form>
+    <div class="btns">
+      <button id="pShow" type="button" class="btn ghost">Ver en el mapa</button>
+      <button id="pSavePt" type="button" class="btn ghost">Guardar como punto</button>
+    </div>
+
+    <h3>Estructuras colocadas</h3>
+    <div id="sList" class="list"></div>
+    <div class="btns">
+      <button id="sCsv" type="button" class="btn">Guardar CSV</button>
+      <button id="sCpCsv" type="button" class="btn ghost">Copiar CSV</button>
+    </div>
+    <p class="note">CSV con Este, Norte, Elevación, Dip y Dip direction, listo para importar como datos estructurales (por ejemplo en Leapfrog).</p>
+  </div>
+
+  <div class="panel" data-name="goto" data-title="Ir a coordenada">
+    <div class="seg" role="tablist">
+      <button type="button" data-g="utm" class="on">UTM</button>
+      <button type="button" data-g="dd">Grados decimales</button>
+    </div>
+    <form id="fUtm" class="gform">
+      <label>Zona<select id="gZone"><option>17</option><option selected>18</option><option>19</option></select></label>
+      <label>Hemisferio<select id="gHem"><option value="S" selected>Sur</option><option value="N">Norte</option></select></label>
+      <label>Este (m)<input id="gE" inputmode="decimal" autocomplete="off" placeholder="277617"></label>
+      <label>Norte (m)<input id="gN" inputmode="decimal" autocomplete="off" placeholder="8667488"></label>
+    </form>
+    <form id="fDd" class="gform" hidden>
+      <label>Latitud<input id="gLat" inputmode="decimal" autocomplete="off" placeholder="-12.046374"></label>
+      <label>Longitud<input id="gLon" inputmode="decimal" autocomplete="off" placeholder="-77.042793"></label>
+    </form>
+    <div class="btns">
+      <button id="gGo" type="button" class="btn">Ir</button>
+      <button id="gSave" type="button" class="btn ghost">Ir y guardar punto</button>
+    </div>
+  </div>
+</section>
+
+<input id="file" type="file" accept=".kmz,.kml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml" multiple hidden>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="busy" hidden><div class="spin"></div><span id="busyTxt">Cargando…</span></div>
+
+<script src="lib/leaflet.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
